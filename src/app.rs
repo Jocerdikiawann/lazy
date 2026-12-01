@@ -1,5 +1,6 @@
 mod event;
 mod state;
+mod toast;
 mod update;
 mod view;
 
