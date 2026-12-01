@@ -1,4 +1,4 @@
-use crate::ui::{
+use crate::{
     component::json_editor::JsonEditor,
     theme::colors::{BORDER, BTN_BG, CYAN, MUTED, SURFACE, TEXT, VIOLET},
 };

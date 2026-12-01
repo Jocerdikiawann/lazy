@@ -1,4 +1,4 @@
-use crate::ui::component::json_editor::JsonEditor;
+use crate::component::json_editor::JsonEditor;
 use iced::{
     Alignment, Element, Length, Padding, Task, color,
     widget::{Container, Space, column, container, row, space::horizontal, text},
@@ -6,7 +6,7 @@ use iced::{
 
 use iced_code_editor::Message as EditorMsg;
 
-use crate::ui::theme::colors::{BORDER, CYAN, GREEN, MUTED, RED, SURFACE, TEXT, VIOLET};
+use crate::theme::colors::{BORDER, CYAN, GREEN, MUTED, RED, SURFACE, TEXT, VIOLET};
 
 pub struct ResponsePanelState {
     pub status_text: String,

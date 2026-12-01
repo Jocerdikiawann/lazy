@@ -5,7 +5,7 @@ use iced::{
 use iced_code_editor::{CodeEditor, Message as EditorMsg, theme};
 use serde_json::Value;
 
-use crate::ui::theme::colors::EDITOR_BG;
+use crate::theme::colors::EDITOR_BG;
 
 #[derive(Debug, Clone)]
 pub struct Diagnostic {

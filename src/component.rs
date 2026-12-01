@@ -1,3 +1,5 @@
+pub mod app_overlay;
+
 pub mod context_menu_overlay;
 pub mod context_menu_widget;
 pub mod header_bar;
@@ -10,5 +12,3 @@ pub mod response;
 pub mod sidebar;
 
 pub mod rename_field;
-
-pub mod app_overlay;

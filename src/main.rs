@@ -1,12 +1,16 @@
 use iced::{Settings, Theme};
 
-use crate::ui::app::AppState;
+use crate::app::AppState;
 
+mod app;
+mod component;
 mod domain;
 mod enums;
+mod icon;
 mod infra;
 mod logger;
-mod ui;
+mod style;
+mod theme;
 mod utils;
 
 fn main() -> iced::Result {

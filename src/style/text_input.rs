@@ -3,7 +3,7 @@ use iced::{
     widget::{TextInput, text_input::Style},
 };
 
-use crate::ui::theme::colors::{BORDER, MUTED, SURFACE, TEXT, VIOLET};
+use crate::theme::colors::{BORDER, MUTED, SURFACE, TEXT, VIOLET};
 
 pub trait LazyTextInput<'a, Message> {
     fn search_style(self) -> Self;
