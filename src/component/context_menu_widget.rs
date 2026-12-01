@@ -1,12 +1,15 @@
 use iced::{
     Element, Event, Length, Point, Rectangle, Size, Vector,
     advanced::{
-        Clipboard, Layout, Shell, Widget, layout, mouse::Cursor, overlay, renderer, widget::{Operation, Tree},
+        Clipboard, Layout, Shell, Widget, layout,
+        mouse::Cursor,
+        overlay, renderer,
+        widget::{Operation, Tree},
     },
     mouse,
 };
 
-use crate::ui::component::context_menu_overlay::ContextMenuOverlay;
+use crate::component::context_menu_overlay::ContextMenuOverlay;
 
 pub struct ContextMenu<'a, Message> {
     content: Element<'a, Message>,
@@ -62,12 +65,18 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for ContextMen
     }
 
     fn operate(
-        &mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &iced::Renderer,
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &iced::Renderer,
         operation: &mut dyn Operation,
     ) {
         operation.traverse(&mut |operation| {
             self.content.as_widget_mut().operate(
-                &mut tree.children[0], layout.child(0), renderer, operation,
+                &mut tree.children[0],
+                layout.child(0),
+                renderer,
+                operation,
             );
         });
     }

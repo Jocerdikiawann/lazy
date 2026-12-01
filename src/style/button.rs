@@ -3,7 +3,7 @@ use iced::{
     widget::{Button, button::Style},
 };
 
-use crate::ui::theme::colors::{BG, BORDER, BTN_BG, CYAN, HOVERED, VIOLET};
+use crate::theme::colors::{BG, BORDER, BTN_BG, CYAN, HOVERED, VIOLET};
 
 pub trait LazyButton<'a, Message> {
     fn btn_style(self) -> Self;

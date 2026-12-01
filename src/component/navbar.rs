@@ -3,7 +3,7 @@ use iced::{
     widget::{button, container, row, space::horizontal, text},
 };
 
-use crate::ui::{
+use crate::{
     style::button::LazyButton,
     theme::colors::{BORDER, SURFACE, TEXT, VIOLET},
 };

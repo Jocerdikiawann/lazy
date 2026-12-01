@@ -9,6 +9,7 @@ use iced::{
 };
 
 use crate::{
+    component::{context_menu_widget::ContextMenu, rename_field::RenameField},
     domain::{
         context_menu_data::{ContextMenuData, ContextTarget},
         folder_model::FolderModel,
@@ -16,16 +17,13 @@ use crate::{
         workspace_tree::WorkspaceTree,
     },
     enums::method::HttpMethod,
+    icon::icon,
     infra::local_storage::{
         folder_repo::FolderRepository, request_repo::RequestSavedRepository,
         sqlite_repo::SqliteRepository,
     },
-    ui::{
-        component::{context_menu_widget::ContextMenu, rename_field::RenameField},
-        icon::icon,
-        style::{method_color::get_method_color, text_input::LazyTextInput},
-        theme::colors::{BG, BORDER, BTN_BG, MUTED, TEXT, VIOLET},
-    },
+    style::{method_color::get_method_color, text_input::LazyTextInput},
+    theme::colors::{BG, BORDER, BTN_BG, MUTED, TEXT, VIOLET},
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -753,7 +751,7 @@ impl SidebarState {
     }
 
     fn context_menu(target: ContextTarget) -> Element<'static, SidebarEvent> {
-        use crate::ui::component::menu::{MenuItem, menu};
+        use crate::component::menu::{MenuItem, menu};
 
         let actions: &[(&str, ContextAction)] = match target {
             ContextTarget::Workspace => &[

@@ -4,94 +4,25 @@ use std::time::{Duration, Instant};
 use iced::widget::{
     button, column, container, responsive, row, scrollable, space::horizontal, text,
 };
-use iced::{Alignment, Element, Font, Length, Size, Subscription, Task, window};
+use iced::{Alignment, Element, Font, Length, Subscription, Task, window};
 
+use crate::app::event::{AppMessage, RequestSnapshot};
+use crate::app::state::{AppState, ToastKind, ToastNotification};
+use crate::component::app_overlay::AppOverlay;
+use crate::component::header_bar::{HeaderBarEvent, HeaderBarState};
+use crate::component::navbar::NavbarEvent;
+use crate::component::request::{RequestPanelEvent, RequestPanelState};
+use crate::component::response::{ResponsePanelEvent, ResponsePanelState};
+use crate::component::sidebar::{SidebarEvent, SidebarState};
 use crate::domain::request_model::RequestSavedModel;
 use crate::enums::auth_config::AuthConfig;
 use crate::enums::method::HttpMethod;
+use crate::icon::icon;
 use crate::infra::client::http_client::HttpClient;
 use crate::infra::local_storage::conn::init_db;
 use crate::infra::local_storage::sqlite_repo::{DBRepository, SqliteRepository};
-use crate::ui::component::app_overlay::AppOverlay;
-use crate::ui::component::header_bar::{HeaderBarEvent, HeaderBarState};
-use crate::ui::component::navbar::{NavbarEvent, NavbarMessage};
-use crate::ui::component::request::{RequestPanelEvent, RequestPanelState};
-use crate::ui::component::response::{ResponsePanelEvent, ResponsePanelState};
-use crate::ui::component::sidebar::{SidebarEvent, SidebarState};
-use crate::ui::icon::icon;
-use crate::ui::style::button::LazyButton;
-use crate::ui::theme::colors;
-
-pub struct AppState {
-    pub sidebar: SidebarState,
-    pub header_bar: HeaderBarState,
-    pub request_panel: RequestPanelState,
-    pub response_panel: ResponsePanelState,
-    pub navbar: NavbarEvent,
-    pub screen_size: Option<Size<f32>>,
-    pub http_client: HttpClient,
-    pub repo: Option<Arc<SqliteRepository>>,
-    toasts: Vec<ToastNotification>,
-    next_toast_id: u64,
-    curl_preview: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy)]
-enum ToastKind {
-    Info,
-    Success,
-    Error,
-}
-
-#[derive(Debug, Clone)]
-struct ToastNotification {
-    id: u64,
-    title: String,
-    description: String,
-    kind: ToastKind,
-}
-
-/// snapshot from Send time, not mutable editor state at HTTP completion time
-#[derive(Debug, Clone)]
-pub struct RequestSnapshot {
-    id: Option<i64>,
-    folder_id: Option<i64>,
-    selection_revision: u64,
-    method: HttpMethod,
-    url: String,
-    body: String,
-}
-
-#[derive(Debug, Clone)]
-pub enum AppMessage {
-    Sidebar(SidebarEvent),
-    Header(HeaderBarEvent),
-    RequestPanel(RequestPanelEvent),
-    ResponsePanel(ResponsePanelEvent),
-    Navbar(NavbarMessage),
-    ExecuteRequest,
-    RequestFinish {
-        snapshot: RequestSnapshot,
-        result: Result<(String, String, String), String>,
-    },
-    ToastExpired(u64),
-    CloseToast(u64),
-    CloseCurlPreview,
-    CopyCurlPreview,
-    ScreenSize(Option<Size<f32>>),
-
-    DatabaseReady(Result<Arc<SqliteRepository>, String>),
-    None,
-}
-
-fn same_selection(
-    origin_revision: u64,
-    expected_id: Option<i64>,
-    current_revision: u64,
-    active_id: Option<i64>,
-) -> bool {
-    origin_revision == current_revision && expected_id == active_id
-}
+use crate::style::button::LazyButton;
+use crate::theme::colors;
 
 impl AppState {
     pub fn new() -> (Self, Task<AppMessage>) {
@@ -362,7 +293,7 @@ impl AppState {
                 self.header_bar.is_saving = false;
                 match result {
                     Ok(id) => {
-                        if same_selection(
+                        if AppState::same_selection(
                             origin_revision,
                             expected_id,
                             self.sidebar.selection_revision,
@@ -499,7 +430,7 @@ impl AppState {
             }
             AppMessage::RequestFinish { snapshot, result } => {
                 self.header_bar.is_sending = false;
-                let same_selection = same_selection(
+                let same_selection = Self::same_selection(
                     snapshot.selection_revision,
                     snapshot.id,
                     self.sidebar.selection_revision,
@@ -644,6 +575,15 @@ impl AppState {
         )
         .into()
     }
+
+    fn same_selection(
+        origin_revision: u64,
+        expected_id: Option<i64>,
+        current_revision: u64,
+        active_id: Option<i64>,
+    ) -> bool {
+        origin_revision == current_revision && expected_id == active_id
+    }
 }
 
 #[cfg(test)]
@@ -652,9 +592,9 @@ mod tests {
 
     #[test]
     fn insert_id_is_adopted_only_by_original_editor_selection() {
-        assert!(same_selection(9, None, 9, None));
-        assert!(!same_selection(9, None, 10, None));
-        assert!(!same_selection(9, Some(3), 9, Some(4)));
-        assert!(same_selection(9, Some(3), 9, Some(3)));
+        assert!(AppState::same_selection(9, None, 9, None));
+        assert!(!AppState::same_selection(9, None, 10, None));
+        assert!(!AppState::same_selection(9, Some(3), 9, Some(4)));
+        assert!(AppState::same_selection(9, Some(3), 9, Some(3)));
     }
 }

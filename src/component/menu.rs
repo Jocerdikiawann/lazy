@@ -3,7 +3,7 @@ use iced::{
     widget::{button, column, container, text},
 };
 
-use crate::ui::theme::colors::{MENU_BG, MENU_BORDER, MENU_HOVER, MENU_TEXT};
+use crate::theme::colors::{MENU_BG, MENU_BORDER, MENU_HOVER, MENU_TEXT};
 
 pub struct MenuItem<Message> {
     pub label: String,

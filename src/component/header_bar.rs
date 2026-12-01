@@ -1,9 +1,7 @@
 use crate::{
     enums::method::HttpMethod,
-    ui::{
-        style::{button::LazyButton, method_color::get_method_color, text_input::LazyTextInput},
-        theme::colors::{BG, BORDER, MUTED, SURFACE, VIOLET},
-    },
+    style::{button::LazyButton, method_color::get_method_color, text_input::LazyTextInput},
+    theme::colors::{BG, BORDER, MUTED, SURFACE, VIOLET},
 };
 use iced::{
     Alignment, Element, Length, Padding, Size, Task,
