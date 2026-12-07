@@ -1,28 +1,27 @@
 use iced::{
-    Alignment, Element, Font, Length,
-    widget::{button, column, container, responsive, row, scrollable, space::horizontal, text},
+    Element, Length,
+    widget::{column, container, responsive, row, scrollable},
 };
 
 use crate::{
-    app::{AppMessage, AppState},
+    app::{AppEvent, AppState},
     component::app_overlay::AppOverlay,
-    icon::icon,
-    style::button::LazyButton,
+    modal::{DismissReason, ModalEvent},
     theme::colors,
 };
 
 impl AppState {
-    pub fn view<'a>(&'a self) -> Element<'a, AppMessage> {
+    pub fn view<'a>(&'a self) -> Element<'a, AppEvent> {
         let main_content = responsive(move |size| {
-            let navbar = self.navbar.view(&self.screen_size).map(AppMessage::Navbar);
+            let navbar = self.navbar.view(&self.screen_size).map(AppEvent::Navbar);
             let header = self
                 .header_bar
                 .view(&self.screen_size)
-                .map(AppMessage::Header);
-            let request = self.request_panel.view().map(AppMessage::RequestPanel);
-            let response = self.response_panel.view().map(AppMessage::ResponsePanel);
+                .map(AppEvent::Header);
+            let request = self.request_panel.view().map(AppEvent::RequestPanel);
+            let response = self.response_panel.view().map(AppEvent::ResponsePanel);
 
-            let panels: Element<'a, AppMessage> = if size.width < 950.0 {
+            let panels: Element<'a, AppEvent> = if size.width < 950.0 {
                 column![
                     container(request)
                         .width(Length::Fill)
@@ -49,7 +48,7 @@ impl AppState {
                 .into()
             };
 
-            let content: Element<'a, AppMessage> = if size.width < 760.0 {
+            let content: Element<'a, AppEvent> = if size.width < 760.0 {
                 column![
                     header,
                     scrollable(panels).height(Length::Fill).width(Length::Fill),
@@ -71,7 +70,7 @@ impl AppState {
                 .height(Length::Fill);
 
                 if self.navbar.show_workspace {
-                    let sidebar = self.sidebar.view().map(AppMessage::Sidebar);
+                    let sidebar = self.sidebar.view().map(AppEvent::Sidebar);
                     row![
                         container(sidebar)
                             .width(Length::Fixed(232.0))
@@ -101,76 +100,54 @@ impl AppState {
             .style(|_| container::background(colors::BG))
             .into()
         });
+
+        let dismiss_messages = self.modal.active().map(|active| {
+            let id = active.id();
+            (
+                AppEvent::Modal(ModalEvent::Dismiss {
+                    id,
+                    reason: DismissReason::Backdrop,
+                }),
+                AppEvent::Modal(ModalEvent::Dismiss {
+                    id,
+                    reason: DismissReason::Escape,
+                }),
+            )
+        });
+
         AppOverlay::new(
             main_content,
             self.toast_view(),
-            self.curl_modal(),
-            AppMessage::CloseCurlPreview,
+            self.modal_view(),
+            dismiss_messages,
+            self.workspace_reopen_view(),
         )
         .into()
     }
 
-    fn curl_modal<'a>(&'a self) -> Option<Element<'a, AppMessage>> {
-        let command = self.curl_preview.as_ref()?;
-        let title = row![
-            column![
-                text("cURL Preview").size(18).color(colors::TEXT),
-                text("POSIX shell (bash / zsh). Review secrets before sharing.")
-                    .size(11)
-                    .color(colors::MUTED),
-            ]
-            .spacing(6),
-            horizontal(),
-            button(icon("fa-close").size(22).color(colors::TEXT))
-                .on_press(AppMessage::CloseCurlPreview)
-                .style(|_, _| button::Style::default())
-                .btn_style()
-        ]
-        .align_y(Alignment::Center);
-        let code = container(
-            scrollable(
-                text(command)
-                    .size(12)
-                    .font(Font::with_name("Fira Code"))
-                    .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
-                    .width(Length::Fill)
-                    .color(colors::CYAN),
-            )
-            .height(Length::Fixed(220.0)),
-        )
-        .width(Length::Fill)
-        .padding(12)
-        .style(|_| container::Style {
-            background: Some(colors::EDITOR_BG.into()),
-            border: iced::Border {
-                color: colors::BORDER,
-                width: 1.0,
-                radius: 8.0.into(),
-            },
-            ..Default::default()
-        });
-        let actions = row![
-            horizontal(),
-            button(text("Close"))
-                .on_press(AppMessage::CloseCurlPreview)
-                .padding([9, 16])
-                .btn_style(),
-            button(text("Copy cURL"))
-                .on_press(AppMessage::CopyCurlPreview)
-                .padding([9, 16])
-                .btn_style(),
-        ]
-        .spacing(10)
-        .align_y(Alignment::Center);
+    fn modal_view<'a>(&'a self) -> Option<Element<'a, AppEvent>> {
+        self.modal.active().map(crate::modal::view::view)
+    }
+
+    fn workspace_reopen_view<'a>(&'a self) -> Option<Element<'a, AppEvent>> {
+        if self.navbar.show_workspace {
+            return None;
+        }
+
         Some(
-            container(column![title, code, actions].spacing(18).padding(20))
-                .width(Length::Fixed(650.0))
-                .style(|_| container::Style {
-                    background: Some(colors::SURFACE.into()),
+            iced::widget::button(crate::icon::icon("fa-bars").size(17).color(colors::TEXT))
+                .on_press(AppEvent::ShowWorkspace)
+                .padding([9, 11])
+                .style(|_, status| iced::widget::button::Style {
+                    background: Some(match status {
+                        iced::widget::button::Status::Hovered => colors::BTN_BG.into(),
+                        _ => colors::SURFACE.into(),
+                    }),
+                    text_color: colors::TEXT,
                     border: iced::Border {
-                        color: colors::VIOLET,
+                        color: colors::BORDER,
                         width: 1.0,
-                        radius: 12.0.into(),
+                        radius: 8.0.into(),
                     },
                     ..Default::default()
                 })

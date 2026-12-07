@@ -4,5 +4,5 @@ mod toast;
 mod update;
 mod view;
 
-pub use event::AppMessage;
+pub use event::AppEvent;
 pub use state::AppState;

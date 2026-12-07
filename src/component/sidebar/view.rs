@@ -38,6 +38,23 @@ impl SidebarState {
             ]
             .spacing(3),
             horizontal(),
+            button(icon("fa-angle-left").size(15).color(MUTED))
+                .style(|_, status| button::Style {
+                    background: Some(if matches!(status, button::Status::Hovered) {
+                        BTN_BG.into()
+                    } else {
+                        BG.into()
+                    }),
+                    border: iced::Border {
+                        color: BORDER,
+                        width: 1.0,
+                        radius: 6.0.into(),
+                    },
+                    text_color: MUTED,
+                    ..Default::default()
+                })
+                .on_press(SidebarEvent::HideWorkspace)
+                .padding([5, 7]),
             button(icon("fa-plus").size(17))
                 .style(|_theme, _style| button::Style {
                     background: Background::Color(BTN_BG).into(),

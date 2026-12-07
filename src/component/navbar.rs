@@ -13,7 +13,6 @@ pub struct NavbarEvent {
 
 #[derive(Debug, Clone)]
 pub enum NavbarMessage {
-    ToggleWorkspace,
     OpenEnvironments,
     OpenImportCurl,
 }
@@ -27,10 +26,6 @@ impl NavbarEvent {
 
     pub fn update(&mut self, message: NavbarMessage) -> Task<NavbarMessage> {
         match message {
-            NavbarMessage::ToggleWorkspace => {
-                self.show_workspace = !self.show_workspace;
-                Task::none()
-            }
             NavbarMessage::OpenEnvironments => Task::none(),
             NavbarMessage::OpenImportCurl => Task::none(),
         }
@@ -48,10 +43,12 @@ impl NavbarEvent {
 
         let nav_items: Element<'a, NavbarMessage> = {
             let environments = button(text("Environments").size(12))
+                .on_press(NavbarMessage::OpenEnvironments)
                 .btn_style()
                 .padding([8, 10]);
 
             let import_curl = button(text("Import cURL").size(12))
+                .on_press(NavbarMessage::OpenImportCurl)
                 .btn_style()
                 .padding([8, 10]);
 
@@ -70,18 +67,8 @@ impl NavbarEvent {
             }
         };
 
-        let toggle_label = if self.show_workspace {
-            "Hide Workspace"
-        } else {
-            "Show Workspace"
-        };
-
-        let toggle = button(text(toggle_label).size(12))
-            .on_press(NavbarMessage::ToggleWorkspace)
-            .btn_style();
-
         container(
-            row![logo, horizontal(), toggle, nav_items]
+            row![logo, horizontal(), nav_items]
                 .spacing(12)
                 .align_y(Alignment::Center)
                 .padding([11, 18]),

@@ -7,7 +7,9 @@ use crate::{
         header_bar::HeaderBarState, navbar::NavbarEvent, request::RequestPanelState,
         response::ResponsePanelState, sidebar::SidebarState,
     },
+    domain::environment::EnvironmentProfile,
     infra::{client::http_client::HttpClient, local_storage::sqlite_repo::SqliteRepository},
+    modal::ModalManager,
 };
 
 pub struct AppState {
@@ -21,7 +23,8 @@ pub struct AppState {
     pub(super) repo: Option<Arc<SqliteRepository>>,
     pub(super) toasts: Vec<ToastNotification>,
     pub(super) next_toast_id: u64,
-    pub(super) curl_preview: Option<String>,
+    pub(super) modal: ModalManager,
+    pub(super) environment: EnvironmentProfile,
 }
 
 #[derive(Debug, Clone, Copy)]

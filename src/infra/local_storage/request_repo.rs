@@ -8,7 +8,7 @@ use crate::{
 pub trait RequestSavedRepository {
     async fn save_request(&self, req: &RequestSavedModel) -> Result<i64, String>;
     async fn update_request(&self, req: &RequestSavedModel) -> Result<(), String>;
-    async fn delete_request(&self, id: Option<i64>) -> Result<(), String>;
+    async fn delete_request(&self, id: i64) -> Result<(), String>;
     async fn rename_request(&self, id: Option<i64>, name: &str) -> Result<(), sqlx::Error>;
 }
 
@@ -108,18 +108,21 @@ impl RequestSavedRepository for SqliteRepository {
         Ok(())
     }
 
-    async fn delete_request(&self, id: Option<i64>) -> Result<(), String> {
-        sqlx::query("DELETE FROM requests WHERE id = ?")
+    async fn delete_request(&self, id: i64) -> Result<(), String> {
+        let result = sqlx::query("DELETE FROM requests WHERE id = ?")
             .bind(id)
             .execute(&self.pool)
             .await
             .map_err(|e| {
-                tracing::error!("failed delete request {:?}", e);
+                tracing::error!("failed delete request {id}: {e}");
                 e.to_string()
             })?;
 
-        tracing::debug!("success delete request: {:?}", id);
+        if result.rows_affected() == 0 {
+            return Err(format!("Request {id} no longer exists"));
+        }
 
+        tracing::debug!("success delete request: {id}");
         Ok(())
     }
     //

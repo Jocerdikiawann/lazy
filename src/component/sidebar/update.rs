@@ -61,6 +61,9 @@ impl SidebarState {
         repo: Option<&Arc<SqliteRepository>>,
     ) -> Task<SidebarEvent> {
         match event {
+            // The top-level AppState owns the actual visibility flag. This arm
+            // keeps the sidebar event enum exhaustive if it is ever forwarded.
+            SidebarEvent::HideWorkspace => Task::none(),
             SidebarEvent::ContextAction(target, action) => {
                 self.context_menu = None;
 
@@ -87,13 +90,10 @@ impl SidebarState {
                         Task::none()
                     }
 
-                    (ContextTarget::Request(id), ContextAction::Delete) => {
-                        self.update(SidebarEvent::DeleteRequest(Some(id)), repo)
-                    }
-
-                    (ContextTarget::Folder(id), ContextAction::Delete) => {
-                        self.update(SidebarEvent::DeleteFolder(Some(id)), repo)
-                    }
+                    // Delete is an application-level action because it must pass
+                    // through the reusable modal confirmation flow.
+                    (ContextTarget::Request(_), ContextAction::Delete)
+                    | (ContextTarget::Folder(_), ContextAction::Delete) => Task::none(),
 
                     (ContextTarget::Folder(id), ContextAction::Rename) => {
                         self.update(SidebarEvent::BeginRename(ContextTarget::Folder(id)), repo)
@@ -130,37 +130,6 @@ impl SidebarState {
             // AppState handles selection because the editor belongs to AppState
             SidebarEvent::SelectRequest(_) => Task::none(),
             SidebarEvent::CurrentRequestSaved { .. } => Task::none(),
-            SidebarEvent::DeleteRequest(id) => {
-                let Some(repo) = repo.cloned() else {
-                    tracing::error!("Cannot delete request: repository unavailable");
-                    return Task::none();
-                };
-
-                Task::perform(
-                    async move {
-                        repo.delete_request(id)
-                            .await
-                            .map(|_| id.expect("id should be exist"))
-                            .map_err(|err| err.to_string())
-                    },
-                    SidebarEvent::RequestSaved,
-                )
-            }
-            SidebarEvent::DeleteFolder(id) => {
-                let Some(repo) = repo.cloned() else {
-                    tracing::error!("Cannot delete request: repository unavailable");
-                    return Task::none();
-                };
-                Task::perform(
-                    async move {
-                        repo.delete_folder(id)
-                            .await
-                            .map(|_| id.expect("id should be exist"))
-                            .map_err(|err| err.to_string())
-                    },
-                    SidebarEvent::RequestSaved,
-                )
-            }
             SidebarEvent::CreateFolder(id) => {
                 if let Some(repo) = repo {
                     let repo = repo.clone();
