@@ -3,5 +3,5 @@ mod state;
 mod update;
 mod view;
 
-pub use event::SidebarEvent;
+pub use event::{ContextAction, SidebarEvent};
 pub use state::SidebarState;

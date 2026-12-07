@@ -7,7 +7,7 @@ use iced::{
 
 use crate::{
     app::{
-        AppMessage, AppState,
+        AppEvent, AppState,
         state::{ToastKind, ToastNotification},
     },
     icon::icon,
@@ -20,7 +20,7 @@ impl AppState {
         kind: ToastKind,
         title: impl Into<String>,
         description: impl Into<String>,
-    ) -> Task<AppMessage> {
+    ) -> Task<AppEvent> {
         let expiration = if matches!(kind, ToastKind::Error) {
             Duration::from_secs(7)
         } else {
@@ -36,7 +36,7 @@ impl AppState {
         title: impl Into<String>,
         description: impl Into<String>,
         expiration: Duration,
-    ) -> Task<AppMessage> {
+    ) -> Task<AppEvent> {
         self.next_toast_id = self.next_toast_id.wrapping_add(1);
         let id = self.next_toast_id;
         if self.toasts.len() >= 4 {
@@ -54,11 +54,11 @@ impl AppState {
                 tokio::time::sleep(expiration).await;
                 id
             },
-            AppMessage::ToastExpired,
+            AppEvent::ToastExpired,
         )
     }
 
-    pub(super) fn toast_view<'a>(&'a self) -> Option<Element<'a, AppMessage>> {
+    pub(super) fn toast_view<'a>(&'a self) -> Option<Element<'a, AppEvent>> {
         if self.toasts.is_empty() {
             return None;
         }
@@ -70,7 +70,7 @@ impl AppState {
                 ToastKind::Error => colors::RED,
             };
             let dismiss = button(icon("fa-close").size(20).color(colors::MUTED))
-                .on_press(AppMessage::CloseToast(toast.id))
+                .on_press(AppEvent::CloseToast(toast.id))
                 .style(|_, _| button::Style::default())
                 .padding([0, 6]);
             let card = container(

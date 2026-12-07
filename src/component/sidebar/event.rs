@@ -18,6 +18,7 @@ pub enum ContextAction {
 #[derive(Debug, Clone)]
 pub enum SidebarEvent {
     SelectRequest(RequestSavedModel),
+    HideWorkspace,
     ExpandedFolder(i64),
 
     // Commands
@@ -33,8 +34,6 @@ pub enum SidebarEvent {
         result: Result<i64, String>,
     },
     ReloadWorkspace,
-    DeleteRequest(Option<i64>),
-    DeleteFolder(Option<i64>),
 
     // Database results
     WorkspaceRender(Result<WorkspaceTree, String>),

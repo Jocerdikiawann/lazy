@@ -14,7 +14,7 @@ use crate::{
 #[async_trait]
 pub trait FolderRepository {
     async fn save_folder(&self, name: &str, parent_id: Option<i64>) -> Result<i64, String>;
-    async fn delete_folder(&self, id: Option<i64>) -> Result<(), String>;
+    async fn delete_folder(&self, id: i64) -> Result<(), String>;
     async fn rename_folder(&self, id: Option<i64>, name: &str) -> Result<(), sqlx::Error>;
 
     async fn fetch_workspace_tree(&self) -> Result<WorkspaceTree, String>;
@@ -57,19 +57,20 @@ impl FolderRepository for SqliteRepository {
         Ok(result.last_insert_rowid())
     }
 
-    async fn delete_folder(&self, id: Option<i64>) -> Result<(), String> {
-        sqlx::query(
-            r#"
-                DELETE FROM folders WHERE id = ?
-            "#,
-        )
-        .bind(id)
-        .execute(&self.pool)
-        .await
-        .map_err(|e| {
-            tracing::error!("failed delete folder : {:?}", e);
-            e.to_string()
-        })?;
+    async fn delete_folder(&self, id: i64) -> Result<(), String> {
+        let result = sqlx::query("DELETE FROM folders WHERE id = ?")
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| {
+                tracing::error!("failed delete folder {id}: {e}");
+                e.to_string()
+            })?;
+
+        if result.rows_affected() == 0 {
+            return Err(format!("Folder {id} no longer exists"));
+        }
+
         Ok(())
     }
 

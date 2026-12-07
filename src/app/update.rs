@@ -3,22 +3,33 @@ use std::time::Instant;
 
 use iced::{Subscription, Task, window};
 
-use crate::app::event::{AppMessage, RequestSnapshot};
+use crate::app::event::{AppEvent, RequestSnapshot};
 use crate::app::state::{AppState, ToastKind};
 use crate::component::header_bar::{HeaderBarEvent, HeaderBarState};
 use crate::component::navbar::NavbarEvent;
 use crate::component::request::{RequestPanelEvent, RequestPanelState};
 use crate::component::response::{ResponsePanelEvent, ResponsePanelState};
-use crate::component::sidebar::{SidebarEvent, SidebarState};
-use crate::domain::request_model::RequestSavedModel;
+use crate::component::sidebar::{ContextAction, SidebarEvent, SidebarState};
+use crate::domain::{
+    context_menu_data::ContextTarget, environment::EnvironmentProfile, folder_model::FolderModel,
+    request_model::RequestSavedModel,
+};
 use crate::enums::auth_config::AuthConfig;
 use crate::enums::method::HttpMethod;
 use crate::infra::client::http_client::HttpClient;
 use crate::infra::local_storage::conn::init_db;
-use crate::infra::local_storage::sqlite_repo::{DBRepository, SqliteRepository};
+use crate::infra::local_storage::{
+    folder_repo::FolderRepository,
+    request_repo::RequestSavedRepository,
+    sqlite_repo::{DBRepository, SqliteRepository},
+};
+use crate::modal::{
+    DeleteStatus, DeleteTarget, EnvironmentDraft, ModalEvent, ModalId, ModalKind, ModalManager,
+    ModalPolicy,
+};
 
 impl AppState {
-    pub fn new() -> (Self, Task<AppMessage>) {
+    pub fn new() -> (Self, Task<AppEvent>) {
         let state = Self {
             sidebar: SidebarState::new(),
             header_bar: HeaderBarState::new(),
@@ -30,7 +41,8 @@ impl AppState {
             repo: None,
             toasts: Vec::new(),
             next_toast_id: 0,
-            curl_preview: None,
+            modal: ModalManager::default(),
+            environment: EnvironmentProfile::default(),
         };
 
         let init_task = Task::perform(
@@ -48,47 +60,45 @@ impl AppState {
                     }
                 }
             },
-            AppMessage::DatabaseReady,
+            AppEvent::DatabaseReady,
         );
 
         (state, init_task)
     }
 
-    pub fn subscription(&self) -> Subscription<AppMessage> {
-        window::resize_events().map(|(_id, size)| AppMessage::ScreenSize(Some(size)))
+    pub fn subscription(&self) -> Subscription<AppEvent> {
+        window::resize_events().map(|(_id, size)| AppEvent::ScreenSize(Some(size)))
     }
 
-    pub fn update(&mut self, message: AppMessage, _now: Instant) -> Task<AppMessage> {
+    pub fn update(&mut self, message: AppEvent, _now: Instant) -> Task<AppEvent> {
         match message {
-            AppMessage::None => Task::none(),
-            AppMessage::ToastExpired(id) | AppMessage::CloseToast(id) => {
+            AppEvent::None => Task::none(),
+            AppEvent::ToastExpired(id) | AppEvent::CloseToast(id) => {
                 self.toasts.retain(|toast| toast.id != id);
                 Task::none()
             }
-            AppMessage::CloseCurlPreview => {
-                self.curl_preview = None;
-                Task::none()
-            }
-            AppMessage::CopyCurlPreview => match self.curl_preview.as_ref() {
-                Some(command) => {
-                    let command = command.clone();
-                    let toast = self.push_toast(
-                        ToastKind::Success,
-                        "cURL",
-                        "Copy command sent to clipboard",
-                    );
-                    Task::batch([iced::clipboard::write(command), toast])
+            AppEvent::CopyCurlPreview => {
+                let preview = self.modal.active().and_then(|active| match active.kind() {
+                    ModalKind::CurlPreview { command, .. } => Some((active.id(), command.clone())),
+                    _ => None,
+                });
+
+                match preview {
+                    Some((id, command)) => Task::batch([
+                        iced::clipboard::write(command),
+                        Task::done(AppEvent::Modal(ModalEvent::CurlCopied { id })),
+                    ]),
+                    None => Task::none(),
                 }
-                None => Task::none(),
-            },
-            AppMessage::Sidebar(SidebarEvent::RenameFinished(result)) => {
+            }
+            AppEvent::Sidebar(SidebarEvent::RenameFinished(result)) => {
                 let task = self
                     .sidebar
                     .update(
                         SidebarEvent::RenameFinished(result.clone()),
                         self.repo.as_ref(),
                     )
-                    .map(AppMessage::Sidebar);
+                    .map(AppEvent::Sidebar);
                 let toast = match result {
                     Ok(()) => {
                         self.push_toast(ToastKind::Success, "Name updated", "Saved to SQLite")
@@ -97,14 +107,14 @@ impl AppState {
                 };
                 Task::batch([task, toast])
             }
-            AppMessage::Sidebar(SidebarEvent::RequestCreated(result)) => {
+            AppEvent::Sidebar(SidebarEvent::RequestCreated(result)) => {
                 let task = self
                     .sidebar
                     .update(
                         SidebarEvent::RequestCreated(result.clone()),
                         self.repo.as_ref(),
                     )
-                    .map(AppMessage::Sidebar);
+                    .map(AppEvent::Sidebar);
                 let toast = match result {
                     Ok(_) => self.push_toast(
                         ToastKind::Info,
@@ -115,14 +125,28 @@ impl AppState {
                 };
                 Task::batch([task, toast])
             }
-            AppMessage::Sidebar(SidebarEvent::GenerateCurlReady(result)) => match result {
+            AppEvent::Sidebar(SidebarEvent::GenerateCurlReady(result)) => match result {
                 Ok(command) => {
-                    self.curl_preview = Some(command);
-                    Task::none()
+                    match self.modal.open(
+                        ModalKind::CurlPreview {
+                            command,
+                            copied: false,
+                        },
+                        ModalPolicy::PREVIEW,
+                    ) {
+                        Ok(_) => {
+                            self.sidebar.context_menu = None;
+                            Task::none()
+                        }
+                        Err(err) => {
+                            tracing::warn!("cannot open cURL preview modal: {:?}", err);
+                            Task::none()
+                        }
+                    }
                 }
                 Err(err) => self.push_toast(ToastKind::Error, "Generate cURL failed", err),
             },
-            AppMessage::Sidebar(SidebarEvent::CurrentRequestSaved {
+            AppEvent::Sidebar(SidebarEvent::CurrentRequestSaved {
                 origin_revision,
                 expected_id,
                 result,
@@ -139,21 +163,21 @@ impl AppState {
                             self.sidebar.active_request_id = Some(id);
                         }
                         // distinct from generic RequestSaved: INSERT returns the real ID
-                        Task::done(AppMessage::Sidebar(SidebarEvent::ReloadWorkspace))
+                        Task::done(AppEvent::Sidebar(SidebarEvent::ReloadWorkspace))
                     }
                     Err(err) => self.push_toast(ToastKind::Error, "Save request failed", err),
                 }
             }
-            AppMessage::DatabaseReady(Ok(repo)) => {
+            AppEvent::DatabaseReady(Ok(repo)) => {
                 tracing::info!("database ready");
                 self.repo = Some(repo.clone());
-                Task::done(AppMessage::Sidebar(SidebarEvent::ReloadWorkspace))
+                Task::done(AppEvent::Sidebar(SidebarEvent::ReloadWorkspace))
             }
-            AppMessage::DatabaseReady(Err(err)) => {
+            AppEvent::DatabaseReady(Err(err)) => {
                 tracing::error!("failed to initialize db: {err}");
                 Task::none()
             }
-            AppMessage::Sidebar(SidebarEvent::SelectRequest(req)) => {
+            AppEvent::Sidebar(SidebarEvent::SelectRequest(req)) => {
                 if self.sidebar.active_request_id == req.id && req.id.is_some() {
                     // double-click generates two ordinary clicks before BeginRename
                     // do not discard unsaved editor changes when re-clicking the active row
@@ -173,48 +197,85 @@ impl AppState {
                     .set_content(&req.response.unwrap_or_default());
                 let task_request = self.request_panel.request_editor.set_content(&req.body);
 
-                Task::batch(vec![task_response, task_request]).map(|_e| AppMessage::None)
+                Task::batch(vec![task_response, task_request]).map(|_e| AppEvent::None)
             }
-            AppMessage::ScreenSize(size) => {
+            AppEvent::ScreenSize(size) => {
                 self.screen_size = size;
                 Task::none()
             }
-            AppMessage::Navbar(msg) => self.navbar.update(msg).map(AppMessage::Navbar),
-            AppMessage::Sidebar(msg) => self
+            AppEvent::Sidebar(SidebarEvent::ContextAction(target, ContextAction::Delete)) => {
+                self.sidebar.context_menu = None;
+
+                // Do not race a request's HTTP completion or SQLite save with deletion.
+                if self.header_bar.is_sending || self.header_bar.is_saving {
+                    return self.push_toast(
+                        ToastKind::Info,
+                        "Request in progress",
+                        "Wait for the current request/save operation to finish before deleting it.",
+                    );
+                }
+
+                let delete_target = match target {
+                    ContextTarget::Request(id) => DeleteTarget::Request(id),
+                    ContextTarget::Folder(id) => DeleteTarget::Folder(id),
+                    ContextTarget::Workspace => return Task::none(),
+                };
+
+                if let Err(err) = self.modal.open(
+                    ModalKind::ConfirmDelete {
+                        target: delete_target,
+                        status: DeleteStatus::Ready,
+                    },
+                    ModalPolicy::CONFIRM,
+                ) {
+                    tracing::warn!("cannot open delete confirmation modal: {:?}", err);
+                }
+
+                Task::none()
+            }
+            AppEvent::Navbar(crate::component::navbar::NavbarMessage::OpenEnvironments) => {
+                self.open_environment_editor()
+            }
+            AppEvent::Navbar(msg) => self.navbar.update(msg).map(AppEvent::Navbar),
+            AppEvent::Sidebar(SidebarEvent::HideWorkspace) => {
+                self.navbar.show_workspace = false;
+                self.sidebar.context_menu = None;
+                Task::none()
+            }
+            AppEvent::ShowWorkspace => {
+                self.navbar.show_workspace = true;
+                Task::none()
+            }
+            AppEvent::Sidebar(msg) => self
                 .sidebar
                 .update(msg, self.repo.as_ref())
-                .map(AppMessage::Sidebar),
-            AppMessage::Header(msg) => {
+                .map(AppEvent::Sidebar),
+            AppEvent::Header(msg) => {
                 if matches!(msg, HeaderBarEvent::SendReqeust) {
-                    return Task::done(AppMessage::ExecuteRequest);
+                    return Task::done(AppEvent::ExecuteRequest);
                 }
                 if matches!(msg, HeaderBarEvent::UrlEdited(_)) {
                     self.response_panel.response_editor.editor.lose_focus();
                     self.request_panel.request_editor.editor.lose_focus();
-                    return self.header_bar.update(msg).map(AppMessage::Header);
+                    return self.header_bar.update(msg).map(AppEvent::Header);
                 }
-                self.header_bar.update(msg).map(AppMessage::Header)
+                self.header_bar.update(msg).map(AppEvent::Header)
             }
-            AppMessage::RequestPanel(msg) => {
+            AppEvent::RequestPanel(msg) => {
                 if matches!(msg, RequestPanelEvent::BodyEdited(_)) {
                     self.response_panel.response_editor.editor.lose_focus();
-                    return self.request_panel.update(msg).map(AppMessage::RequestPanel);
+                    return self.request_panel.update(msg).map(AppEvent::RequestPanel);
                 }
-                self.request_panel.update(msg).map(AppMessage::RequestPanel)
+                self.request_panel.update(msg).map(AppEvent::RequestPanel)
             }
-            AppMessage::ResponsePanel(msg) => {
+            AppEvent::ResponsePanel(msg) => {
                 if matches!(msg, ResponsePanelEvent::ResponseEditorAction(_)) {
                     self.request_panel.request_editor.editor.lose_focus();
-                    return self
-                        .response_panel
-                        .update(msg)
-                        .map(AppMessage::ResponsePanel);
+                    return self.response_panel.update(msg).map(AppEvent::ResponsePanel);
                 }
-                self.response_panel
-                    .update(msg)
-                    .map(AppMessage::ResponsePanel)
+                self.response_panel.update(msg).map(AppEvent::ResponsePanel)
             }
-            AppMessage::ExecuteRequest => {
+            AppEvent::ExecuteRequest => {
                 if self.header_bar.is_sending || self.header_bar.is_saving {
                     return Task::none();
                 }
@@ -262,10 +323,10 @@ impl AppState {
                         };
                         (snapshot, result)
                     },
-                    |(snapshot, result)| AppMessage::RequestFinish { snapshot, result },
+                    |(snapshot, result)| AppEvent::RequestFinish { snapshot, result },
                 )
             }
-            AppMessage::RequestFinish { snapshot, result } => {
+            AppEvent::RequestFinish { snapshot, result } => {
                 self.header_bar.is_sending = false;
                 let same_selection = Self::same_selection(
                     snapshot.selection_revision,
@@ -276,7 +337,7 @@ impl AppState {
                 let response_task = if same_selection {
                     self.response_panel
                         .update(ResponsePanelEvent::ResponseReceived(result.clone()))
-                        .map(AppMessage::ResponsePanel)
+                        .map(AppEvent::ResponsePanel)
                 } else {
                     Task::none()
                 };
@@ -300,7 +361,7 @@ impl AppState {
                         };
                         Task::batch([
                             response_task,
-                            Task::done(AppMessage::Sidebar(SidebarEvent::SaveCurrentRequest {
+                            Task::done(AppEvent::Sidebar(SidebarEvent::SaveCurrentRequest {
                                 request,
                                 origin_revision: snapshot.selection_revision,
                             })),
@@ -312,7 +373,281 @@ impl AppState {
                     ]),
                 }
             }
+            AppEvent::Modal(event) => match event {
+                ModalEvent::Open { kind, policy } => {
+                    if let Err(err) = self.modal.open(kind, policy) {
+                        tracing::error!("cannot open modal: {:?}", err);
+                    } else {
+                        self.sidebar.context_menu = None;
+                    }
+                    Task::none()
+                }
+                ModalEvent::Dismiss { id, reason } => {
+                    self.modal.dismiss(id, reason);
+                    Task::none()
+                }
+                ModalEvent::ConfirmDelete { id } => self.start_delete(id),
+                ModalEvent::CurlCopied { id } => {
+                    self.modal.mark_curl_copied(id);
+                    Task::none()
+                }
+                ModalEvent::EnvironmentNameChanged { id, value } => {
+                    if let Some(draft) = self.modal.environment_draft_mut(id) {
+                        draft.set_name(value);
+                    }
+                    Task::none()
+                }
+                ModalEvent::EnvironmentVariableKeyChanged {
+                    id,
+                    variable_id,
+                    value,
+                } => {
+                    if let Some(draft) = self.modal.environment_draft_mut(id) {
+                        draft.set_variable_key(variable_id, value);
+                    }
+                    Task::none()
+                }
+                ModalEvent::EnvironmentVariableValueChanged {
+                    id,
+                    variable_id,
+                    value,
+                } => {
+                    if let Some(draft) = self.modal.environment_draft_mut(id) {
+                        draft.set_variable_value(variable_id, value);
+                    }
+                    Task::none()
+                }
+                ModalEvent::EnvironmentVariableEnabledChanged {
+                    id,
+                    variable_id,
+                    enabled,
+                } => {
+                    if let Some(draft) = self.modal.environment_draft_mut(id) {
+                        draft.set_variable_enabled(variable_id, enabled);
+                    }
+                    Task::none()
+                }
+                ModalEvent::EnvironmentVariableSecretChanged {
+                    id,
+                    variable_id,
+                    secret,
+                } => {
+                    if let Some(draft) = self.modal.environment_draft_mut(id) {
+                        draft.set_variable_secret(variable_id, secret);
+                    }
+                    Task::none()
+                }
+                ModalEvent::EnvironmentVariableAdded { id } => {
+                    if let Some(draft) = self.modal.environment_draft_mut(id) {
+                        draft.add_variable();
+                    }
+                    Task::none()
+                }
+                ModalEvent::EnvironmentVariableRemoved { id, variable_id } => {
+                    if let Some(draft) = self.modal.environment_draft_mut(id) {
+                        draft.remove_variable(variable_id);
+                    }
+                    Task::none()
+                }
+                ModalEvent::SaveEnvironment { id } => self.save_environment(id),
+                ModalEvent::DeleteFinished { id, target, result } => {
+                    self.finish_delete(id, target, result)
+                }
+            },
         }
+    }
+
+    fn open_environment_editor(&mut self) -> Task<AppEvent> {
+        let draft = EnvironmentDraft::from_profile(&self.environment);
+        match self
+            .modal
+            .open(ModalKind::EnvironmentEditor { draft }, ModalPolicy::EDITOR)
+        {
+            Ok(_) => {
+                self.sidebar.context_menu = None;
+                Task::none()
+            }
+            Err(error) => {
+                tracing::warn!("cannot open environment editor: {:?}", error);
+                Task::none()
+            }
+        }
+    }
+
+    fn save_environment(&mut self, modal_id: ModalId) -> Task<AppEvent> {
+        let Some(draft) = self.modal.environment_draft(modal_id).cloned() else {
+            return Task::none();
+        };
+
+        match draft.validate() {
+            Err(error) => {
+                if let Some(current) = self.modal.environment_draft_mut(modal_id) {
+                    current.error = Some(error);
+                }
+                Task::none()
+            }
+            Ok(profile) => {
+                let variable_count = profile.variables.len();
+                let environment_name = profile.name.clone();
+                self.environment = profile;
+                self.modal.close_if_current(modal_id);
+                self.push_toast(
+                    ToastKind::Success,
+                    "Environment saved",
+                    format!(
+                        "{environment_name} saved for this session ({variable_count} variables)."
+                    ),
+                )
+            }
+        }
+    }
+
+    fn start_delete(&mut self, modal_id: ModalId) -> Task<AppEvent> {
+        let Some(target) = self.modal.begin_delete(modal_id) else {
+            return Task::none();
+        };
+
+        let Some(repo) = self.repo.clone() else {
+            self.modal.fail_delete(
+                modal_id,
+                "The database is not ready yet. Please try again.".to_owned(),
+            );
+            return Task::none();
+        };
+
+        let completion_target = target.clone();
+        Task::perform(
+            async move {
+                match target {
+                    DeleteTarget::Request(id) => repo.delete_request(id).await,
+                    DeleteTarget::Folder(id) => repo.delete_folder(id).await,
+                }
+            },
+            move |result| {
+                AppEvent::Modal(ModalEvent::DeleteFinished {
+                    id: modal_id,
+                    target: completion_target,
+                    result,
+                })
+            },
+        )
+    }
+
+    fn finish_delete(
+        &mut self,
+        modal_id: ModalId,
+        target: DeleteTarget,
+        result: Result<(), String>,
+    ) -> Task<AppEvent> {
+        match result {
+            Err(error) => {
+                self.modal.fail_delete(modal_id, error);
+                Task::none()
+            }
+            Ok(()) => {
+                if !self.modal.close_if_current(modal_id) {
+                    tracing::debug!("delete finished for stale modal id: {:?}", modal_id);
+                }
+
+                let should_clear_selection = match &target {
+                    DeleteTarget::Request(request_id) => {
+                        self.sidebar.active_request_id == Some(*request_id)
+                    }
+                    DeleteTarget::Folder(folder_id) => Self::folder_contains_selected_folder(
+                        &self.sidebar.folders,
+                        *folder_id,
+                        self.sidebar.current_folder_id,
+                    ),
+                };
+
+                self.sidebar.context_menu = None;
+                let reload = Task::done(AppEvent::Sidebar(SidebarEvent::ReloadWorkspace));
+                let search_refresh = if self.sidebar.search_query.trim().is_empty() {
+                    Task::none()
+                } else {
+                    Task::done(AppEvent::Sidebar(SidebarEvent::SearchChanged(
+                        self.sidebar.search_query.clone(),
+                    )))
+                };
+                let toast = match target {
+                    DeleteTarget::Request(_) => self.push_toast(
+                        ToastKind::Success,
+                        "Request deleted",
+                        "The saved request was removed from SQLite",
+                    ),
+                    DeleteTarget::Folder(_) => self.push_toast(
+                        ToastKind::Success,
+                        "Folder deleted",
+                        "The folder was removed from SQLite",
+                    ),
+                };
+
+                if should_clear_selection {
+                    Task::batch([reload, search_refresh, self.clear_active_request(), toast])
+                } else {
+                    Task::batch([reload, search_refresh, toast])
+                }
+            }
+        }
+    }
+
+    fn clear_active_request(&mut self) -> Task<AppEvent> {
+        self.sidebar.selection_revision = self.sidebar.selection_revision.wrapping_add(1);
+        self.sidebar.active_request_id = None;
+        self.sidebar.current_folder_id = None;
+        self.sidebar.renaming = None;
+
+        self.header_bar.url.clear();
+        self.header_bar.request_dir.clear();
+        self.header_bar.method = HttpMethod::Get;
+
+        self.response_panel.status_text = "Waiting".to_owned();
+        self.response_panel.time_text.clear();
+
+        let request_task = self.request_panel.request_editor.set_content("");
+        let response_task = self
+            .response_panel
+            .response_editor
+            .set_content("// Response data will appear here after you send a request");
+
+        Task::batch([
+            request_task.map(|_| AppEvent::None),
+            response_task.map(|_| AppEvent::None),
+        ])
+    }
+
+    fn folder_contains_selected_folder(
+        folders: &[FolderModel],
+        target_folder_id: i64,
+        selected_folder_id: Option<i64>,
+    ) -> bool {
+        let Some(selected_folder_id) = selected_folder_id else {
+            return false;
+        };
+
+        fn contains_descendant(folder: &FolderModel, selected_folder_id: i64) -> bool {
+            folder.id == Some(selected_folder_id)
+                || folder
+                    .subfolders
+                    .iter()
+                    .any(|child| contains_descendant(child, selected_folder_id))
+        }
+
+        fn find_target(
+            folders: &[FolderModel],
+            target_folder_id: i64,
+            selected_folder_id: i64,
+        ) -> bool {
+            folders.iter().any(|folder| {
+                if folder.id == Some(target_folder_id) {
+                    contains_descendant(folder, selected_folder_id)
+                } else {
+                    find_target(&folder.subfolders, target_folder_id, selected_folder_id)
+                }
+            })
+        }
+
+        find_target(folders, target_folder_id, selected_folder_id)
     }
 
     fn same_selection(

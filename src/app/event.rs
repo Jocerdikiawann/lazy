@@ -9,10 +9,11 @@ use crate::{
     },
     enums::method::HttpMethod,
     infra::local_storage::sqlite_repo::SqliteRepository,
+    modal::ModalEvent,
 };
 
 #[derive(Debug, Clone)]
-pub enum AppMessage {
+pub enum AppEvent {
     Sidebar(SidebarEvent),
     Header(HeaderBarEvent),
     RequestPanel(RequestPanelEvent),
@@ -25,9 +26,10 @@ pub enum AppMessage {
     },
     ToastExpired(u64),
     CloseToast(u64),
-    CloseCurlPreview,
     CopyCurlPreview,
     ScreenSize(Option<Size<f32>>),
+    ShowWorkspace,
+    Modal(ModalEvent),
 
     DatabaseReady(Result<Arc<SqliteRepository>, String>),
     None,

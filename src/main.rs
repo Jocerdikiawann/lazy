@@ -9,6 +9,8 @@ mod enums;
 mod icon;
 mod infra;
 mod logger;
+mod modal;
+mod overlay;
 mod style;
 mod theme;
 mod utils;
